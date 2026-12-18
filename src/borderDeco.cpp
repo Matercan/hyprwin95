@@ -61,20 +61,34 @@ SDecorationPositioningInfo Hyprwin95Border::getPositioningInfo() {
   info.edges =
     DECORATION_EDGE_BOTTOM | DECORATION_EDGE_LEFT | DECORATION_EDGE_TOP | DECORATION_EDGE_RIGHT;
 
+  double borderSizeVal = globalState->config.borderSize->value();
+
   if (fLastWidth == 0 || fLastHeight == 0) {
     auto [wThickness, hThickness] = borderDimensions();
-    info.desiredExtents           = {{hThickness, wThickness}, {hThickness, wThickness}};
-    fLastWidth                    = wThickness;
-    fLastHeight                   = hThickness;
+
+    double topThickness    = wThickness - borderSizeVal * 2;
+    double bottomThickness = topThickness / 2.0; // HALF the top thickness
+    double sideThickness   = hThickness - borderSizeVal * 2;
+
+    info.desiredExtents = {
+      {sideThickness + borderSizeVal * 2, topThickness + borderSizeVal * 2}, // topLeft: {left, top}
+      {sideThickness + borderSizeVal * 2, bottomThickness + borderSizeVal * 2}};
+
+    fLastWidth  = sideThickness + borderSizeVal * 2;
+    fLastHeight = topThickness + borderSizeVal * 2;
   } else if (!PHWINDOW->m_ruleApplicator->decorate().valueOrDefault()) {
-    int size            = 0;
-    info.desiredExtents = {{size, size}, {size, size}};
+    info.desiredExtents = {{0, 0}, {0, 0}};
   } else {
-    info.desiredExtents = {{fLastHeight, fLastWidth}, {fLastHeight, fLastWidth}};
+    double topThickness    = fLastHeight - (borderSizeVal * 2);
+    double bottomThickness = topThickness / 2.0;
+
+    info.desiredExtents = {{fLastWidth, fLastHeight},
+                           {fLastWidth, bottomThickness + (borderSizeVal * 2)}};
   }
 
   return info;
 }
+
 void Hyprwin95Border::onPositioningReply(const SDecorationPositioningReply& reply) {
   bAssignedGeomtry = reply.assignedGeometry;
 }
@@ -125,6 +139,7 @@ void Hyprwin95Border::draw(Render::CRenderContext& ctx, PHLMONITOR pMonitor, flo
 
 void Hyprwin95Border::drawPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor, float const& a) {
   const auto PWINDOW = pWindow.lock();
+  if (!PWINDOW || !pMonitor) return;
 
   static auto PBORDERSIZE = CConfigValue<Config::INTEGER>("general:border_size");
 
@@ -138,79 +153,148 @@ void Hyprwin95Border::drawPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor,
       ? PWORKSPACE->m_renderOffset->value()
       : Vector2D();
 
+  // 1. Get logical box and translate to monitor-local
   CBox fullBox = bAssignedGeomtry;
   fullBox.translate(g_pDecorationPositioner->getEdgeDefinedPoint(
     DECORATION_EDGE_BOTTOM | DECORATION_EDGE_LEFT | DECORATION_EDGE_TOP | DECORATION_EDGE_RIGHT,
     PWINDOW));
-
   fullBox.translate(PWINDOW->presentation().floatingOffset() - pMonitor->m_position +
                     WORKSPACE_OFFSET);
 
   if (fullBox.width < 1 || fullBox.height < 1) return;
 
+  // 2. Calculate LOGICAL thicknesses
   double fullThickness = globalState->config.barHeight->value() == 0
                            ? *PBORDERSIZE
                            : globalState->config.barHeight->value();
+  double borderSizeVal = globalState->config.borderSize->value();
 
   auto [wThickness, hThickness] = borderDimensions(fullThickness);
 
-  auto windowBox = fullBox;
-  windowBox.addExtents({{-hThickness, -wThickness}, {-hThickness, -wThickness}})
-    .scale(pMonitor->m_scale);
+  double topThickness    = wThickness - borderSizeVal * 2;
+  double bottomThickness = topThickness / 2.0; // Half the top thickness
+  double sideThickness   = hThickness - borderSizeVal * 2;
+
+  // 3. Convert EVERYTHING to PHYSICAL pixels ONCE
+  double pBorder = globalState->config.borderSize->value() * pMonitor->m_scale;
+  double pTop    = topThickness * pMonitor->m_scale;
+  double pBottom = bottomThickness * pMonitor->m_scale;
+  double pSide   = sideThickness * pMonitor->m_scale;
 
   fullBox.scale(pMonitor->m_scale).round();
-
   if (fullBox.width < 1 || fullBox.height < 1) return;
+
   const auto barColor    = CHyprColor(globalState->config.barColor->value());
   const auto accentColor = configColor(globalState->config.borderColor->value());
-  const auto borderSize  = globalState->config.borderSize->value();
-
-  auto innerBarData = CHyprOpenGLImpl::SBorderRenderData(
-    {.round = 0, .borderSize = borderSize, .a = 1, .outerRound = -1});
 
   g_pHyprOpenGL->scissor(ctx, nullptr);
 
-  g_pHyprOpenGL->renderBorder(ctx, fullBox, accentColor, innerBarData);
-  g_pHyprOpenGL->renderBorder(ctx, windowBox, accentColor, innerBarData);
-  seExtents = {{hThickness, wThickness}, {hThickness, wThickness}};
+  // ==========================================
+  // 4. Draw OUTER 1px BORDER (Accent)
+  // ==========================================
+  CBox oTop = fullBox;
+  oTop.h    = pBorder;
+  g_pHyprOpenGL->renderRect(ctx, oTop, accentColor, {});
 
-  fullBox.expand(-1);
+  CBox oBottom = fullBox;
+  oBottom.y    = fullBox.y + fullBox.h - pBorder;
+  oBottom.h    = pBorder;
+  g_pHyprOpenGL->renderRect(ctx, oBottom, accentColor, {});
 
-  double horizontalSize = wThickness - borderSize * 2;
-  double verticalSize   = hThickness - borderSize * 2;
+  CBox oLeft = fullBox;
+  oLeft.w    = pBorder;
+  oLeft.y += pBorder;
+  oLeft.h -= pBorder * 2;
+  g_pHyprOpenGL->renderRect(ctx, oLeft, accentColor, {});
 
-  // Top border
-  CBox topBox = fullBox;
-  topBox.h    = horizontalSize;
+  CBox oRight = fullBox;
+  oRight.x    = fullBox.x + fullBox.w - pBorder;
+  oRight.w    = pBorder;
+  oRight.y += pBorder;
+  oRight.h -= pBorder * 2;
+  g_pHyprOpenGL->renderRect(ctx, oRight, accentColor, {});
 
-  // Bottom Border
-  CBox bottomBox = topBox;
-  bottomBox.y    = fullBox.y + fullBox.h - horizontalSize;
-  bottomBox.h    = horizontalSize;
+  // ==========================================
+  // 5. Draw MIDDLE BAR (Bar Color)
+  // Inset by exactly the outer 1px border
+  // ==========================================
+  CBox mTop = fullBox;
+  mTop.x += pBorder;
+  mTop.w -= pBorder * 2;
+  mTop.y += pBorder;
+  mTop.h = pTop;
+  g_pHyprOpenGL->renderRect(ctx, mTop, barColor, {});
 
-  // Left border
-  CBox leftBox = fullBox;
-  leftBox.w    = verticalSize;
-  leftBox.y += horizontalSize;
-  leftBox.h -= horizontalSize * 2;
+  CBox mBottom = fullBox;
+  mBottom.x += pBorder;
+  mBottom.w -= pBorder * 2;
+  mBottom.y = fullBox.y + fullBox.h - pBorder - pBottom;
+  mBottom.h = pBottom;
+  g_pHyprOpenGL->renderRect(ctx, mBottom, barColor, {});
 
-  // Right border
-  CBox rightBox = leftBox;
-  rightBox.x    = topBox.x + topBox.w - verticalSize;
-  rightBox.w    = verticalSize;
+  CBox mLeft = fullBox;
+  mLeft.x += pBorder;
+  mLeft.w = pSide;
+  mLeft.y = mTop.y + mTop.h; // Start exactly below mTop
+  mLeft.h = fullBox.h - (pBorder * 2) - (pTop + pBottom);
+  g_pHyprOpenGL->renderRect(ctx, mLeft, barColor, {});
 
-  g_pHyprOpenGL->renderRect(ctx, topBox, barColor, {});
-  g_pHyprOpenGL->renderRect(ctx, bottomBox, barColor, {});
-  g_pHyprOpenGL->renderRect(ctx, rightBox, barColor, {});
-  g_pHyprOpenGL->renderRect(ctx, leftBox, barColor, {});
+  CBox mRight = fullBox;
+  mRight.x    = fullBox.x + fullBox.w - pBorder - pSide;
+  mRight.w    = pSide;
+  mRight.y    = mTop.y + mTop.h;
+  mRight.h    = fullBox.h - (pBorder * 2) - (pTop + pBottom);
+  g_pHyprOpenGL->renderRect(ctx, mRight, barColor, {});
 
-  seExtents = {{hThickness, wThickness}, {hThickness, wThickness}};
+  // ==========================================
+  // 6. Draw INNER 1px BORDER (Accent)
+  // Inset by outer border + middle bar thicknesses
+  // ==========================================
+  double insetX       = pBorder + pSide;
+  double insetYTop    = pBorder + pTop;
+  double insetYBottom = pBorder + pBottom;
 
+  CBox iTop = fullBox;
+  iTop.x += insetX;
+  iTop.w -= insetX * 2;
+  iTop.y += insetYTop;
+  iTop.h = pBorder;
+  g_pHyprOpenGL->renderRect(ctx, iTop, accentColor, {});
+
+  CBox iBottom = fullBox;
+  iBottom.x += insetX;
+  iBottom.w -= insetX * 2;
+  iBottom.y = fullBox.y + fullBox.h - insetYBottom;
+  iBottom.h = pBorder;
+  g_pHyprOpenGL->renderRect(ctx, iBottom, accentColor, {});
+
+  CBox iLeft = fullBox;
+  iLeft.x += insetX;
+  iLeft.w = pBorder;
+  iLeft.y = iTop.y + iTop.h;
+  iLeft.h = fullBox.h - (pBorder * 2) - (pTop + pBottom);
+  g_pHyprOpenGL->renderRect(ctx, iLeft, accentColor, {});
+
+  CBox iRight = fullBox;
+  iRight.x    = fullBox.x + fullBox.w - insetX;
+  iRight.w    = pBorder;
+  iRight.y    = iTop.y + iTop.h;
+  iRight.h    = fullBox.h - (pBorder * 2) - (pTop + pBottom);
+  g_pHyprOpenGL->renderRect(ctx, iRight, accentColor, {});
+
+  // ==========================================
+  // 7. Update State
+  // ==========================================
+  double totalTopExtent    = topThickness + (borderSizeVal * 2);
+  double totalBottomExtent = bottomThickness + (borderSizeVal * 2);
+  double totalSideExtent   = sideThickness + (borderSizeVal * 2);
+
+  seExtents        = {{totalSideExtent, totalTopExtent}, {totalSideExtent, totalBottomExtent}};
   blastRelativeBox = CBox{0, 0, lastWindowSize.x, lastWindowSize.y}.addExtents(seExtents);
 
-  if (hThickness != fLastHeight || wThickness != fLastWidth) {
-    fLastWidth  = wThickness;
-    fLastHeight = hThickness;
+  if (totalTopExtent != fLastHeight || totalSideExtent != fLastWidth) {
+    fLastWidth  = totalSideExtent;
+    fLastHeight = totalTopExtent;
     g_pDecorationPositioner->repositionDeco(this);
   }
 }

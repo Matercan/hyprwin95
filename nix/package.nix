@@ -1,7 +1,17 @@
 {
   lib,
   stdenv,
+  gnumake,
+  pkg-config,
+  pixman,
+  libdrm,
   hyprland,
+  libinput,
+  eudev,
+  wayland,
+  libxkbcommon,
+  libglvnd,
+  mesa
 }:
 stdenv.mkDerivation {
   pname = "hyprwin95";
@@ -16,10 +26,28 @@ stdenv.mkDerivation {
     fileset = fs.unions [
       (s + /src)
       (s + /Makefile)
+      (s + /config) 
     ];
   };
 
-  inherit (hyprland) nativeBuildInputs;
+  dontConfigure = true;
+
+  nativeBuildInputs = [
+    gnumake 
+    pkg-config
+  ];
+
+  buildInputs = [
+    pixman
+    libdrm
+    hyprland
+    libinput
+    eudev
+    wayland
+    libxkbcommon
+    libglvnd
+    mesa
+  ];
 
   buildPhase = ''
     runHook preBuild
