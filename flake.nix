@@ -1,6 +1,6 @@
 {
   inputs.nixpkgs.follows = "hyprland/nixpkgs";
-  inputs.hyprland.url = "github:hyprwm/hyprland";
+  inputs.hyprland.url = "github:Hyprwm/Hyprland";
 
   outputs =
     {
@@ -13,18 +13,17 @@
         "x86_64-linux"
         "aarch64-linux"
       ];
-      inherit (nixpkgs) lib;
-      eachSystem = lib.genAttrs systems;
+      forEachSystem = nixpkgs.lib.genAttrs systems;
       pkgsForEach = nixpkgs.legacyPackages;
     in
     {
-      packages = eachSystem (system: {
+      packages = forEachSystem (system: {
         default = pkgsForEach.${system}.callPackage ./nix/package.nix { };
       });
 
-      devShells = eachSystem (
+      devShells = forEachSystem (
         system: with pkgsForEach.${system}; {
-          default = mkShell.override { stdenv = gcc14Stdenv; } {
+          default = mkShell.override { stdenv = gcc15Stdenv; } {
             name = "hyprwin95";
             buildInputs = [ hyprland.packages.${system}.hyprland ];
             inputsFrom = [ hyprland.packages.${system}.hyprland ];

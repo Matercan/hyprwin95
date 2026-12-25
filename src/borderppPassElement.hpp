@@ -2,6 +2,8 @@
 #include "globals.hpp"
 #include <hyprland/src/render/pass/PassElement.hpp>
 
+class Hyprwin95Border;
+
 class Hyprwin95PPPassElement : public IPassElement {
 public:
   struct SBorderPPData {
@@ -12,7 +14,7 @@ public:
   Hyprwin95PPPassElement(const SBorderPPData& data_);
   virtual ~Hyprwin95PPPassElement() = default;
 
-  virtual std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override;
+  virtual std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx);
   virtual bool                          needsLiveBlur(Render::CRenderContext& ctx) override;
   virtual bool                          needsPrecomputeBlur(Render::CRenderContext& ctx) override;
 

@@ -26,7 +26,6 @@ stdenv.mkDerivation {
     fileset = fs.unions [
       (s + /src)
       (s + /Makefile)
-      (s + /config) 
     ];
   };
 
