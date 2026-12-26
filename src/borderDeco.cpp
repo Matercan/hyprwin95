@@ -10,8 +10,10 @@
 #include "desktop/DesktopTypes.hpp"
 #include "globals.hpp"
 #include "helpers/Color.hpp"
+#include "helpers/memory/Memory.hpp"
 #include "plugins/PluginAPI.hpp"
 #include "render/Context.hpp"
+#include "render/Texture.hpp"
 #include "borderDeco.hpp"
 
 #include <hyprland/src/Compositor.hpp>
@@ -21,6 +23,7 @@
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/render/decorations/IHyprWindowDecoration.hpp>
 #include <hyprland/src/render/Renderer.hpp>
+#include <hyprgraphics/color/Color.hpp>
 
 using namespace Render::GL;
 using namespace Hyprutils::Memory;
@@ -255,18 +258,26 @@ static auto drawBar(Render::CRenderContext& ctx, PHLMONITOR pMonitor, const CBox
   return barBox;
 }
 
-static auto drawBarIcons(Render::CRenderContext& ctx, PHLMONITOR pMonitor, PHLWINDOWREF pWindow,
-                         const CBox& areaBox) -> std::optional<draw_error> {
+void Hyprwin95Border::renderTitle(const double& maxWidth, const double& height,
+                                  const double& margin) {
+  const auto       FONT      = globalState->config.barTextFont->value();
+  const CHyprColor textColor = globalState->config.textColor->value();
+  constexpr auto   WEIGHT    = 400;
+
+  pTextTex = Render::renderer()->renderText(pWindow->metadata().title(), textColor, height, false,
+                                            FONT, maxWidth);
+}
+
+void Hyprwin95Border::drawBarIcons(Render::CRenderContext& ctx, PHLMONITOR pMonitor,
+                                   const CBox& areaBox) {
 
   const auto margin = globalState->config.barPadding->value();
 
   const auto scaled_margin = margin * pMonitor->m_scale;
 
-  const CHyprColor textColor   = globalState->config.textColor->value();
   const CHyprColor borderColor = globalState->config.borderColor->value();
 
-  if (areaBox.h < scaled_margin || areaBox.w < scaled_margin)
-    return std::optional<draw_error>(draw_error::no_space);
+  if (areaBox.h < scaled_margin || areaBox.w < scaled_margin) return;
 
   auto innerBox = areaBox;
   innerBox.addExtents({{-scaled_margin, -scaled_margin}, {-scaled_margin, -scaled_margin}});
@@ -281,18 +292,40 @@ static auto drawBarIcons(Render::CRenderContext& ctx, PHLMONITOR pMonitor, PHLWI
   innerBox.x += leftRect.w + margin;
   innerBox.w -= leftRect.w;
 
-  const auto     FONT     = globalState->config.barTextFont->value();
-  constexpr auto WEIGHT   = 400;
-  const auto     maxWidth = innerBox.w - (3 * (margin + height) + 2 * margin);
+  const auto buttonPadding = 2 * margin;
+  const auto maxWidth      = innerBox.w - (3 * (height + buttonPadding) + 2 * (margin));
+  if (!pTextTex) {
+    renderTitle(maxWidth, height, margin);
+  }
 
-  const auto title = Render::renderer()->renderText(pWindow->metadata().title(), textColor,
-                                                           height, false, FONT, maxWidth);
+  CBox titleBox = {innerBox.x + margin, innerBox.y, pTextTex->m_size.x, pTextTex->m_size.y};
 
-  CBox titleBox = {innerBox.x + margin, innerBox.y, title->m_size.x, title->m_size.y};
+  gl()->renderTexture(ctx, pTextTex, titleBox, {});
 
-  gl()->renderTexture(ctx, title, titleBox, {});
+  // Draw the buttons on the right side
+  innerBox.x += maxWidth;
+  innerBox.w -= maxWidth;
 
-  return std::nullopt;
+  if (!globalState->minTex) {
+    globalState->minTex = makeButtonTexture(height, Win95ButtonType::MINIMIZE);
+  }
+  if (!globalState->maxTex) {
+    globalState->maxTex = makeButtonTexture(height, Win95ButtonType::MAXIMIZE);
+  }
+  if (!globalState->closeTex) {
+    globalState->closeTex = makeButtonTexture(height, Win95ButtonType::CLOSE);
+  }
+
+  innerBox.x += margin;
+  innerBox.w -= margin;
+  auto buttonRect = innerBox;
+  buttonRect.w    = height;
+
+  gl()->renderTexture(ctx, globalState->minTex, buttonRect, {});
+  buttonRect.x += buttonPadding * 2 + height;
+  gl()->renderTexture(ctx, globalState->maxTex, buttonRect, {});
+  buttonRect.x += buttonPadding + height;
+  gl()->renderTexture(ctx, globalState->closeTex, buttonRect, {});
 }
 
 void Hyprwin95Border::drawPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor, float const& a) {
@@ -346,7 +379,7 @@ void Hyprwin95Border::drawPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor,
   auto barBox = *bar_result;
 
   // Draw bar icons from the bar
-  drawBarIcons(ctx, pMonitor, PWINDOW, barBox);
+  drawBarIcons(ctx, pMonitor, barBox);
 
   seExtents        = {{totalSide, totalTop}, {totalSide, totalBottom}};
   blastRelativeBox = CBox{0, 0, lastWindowSize.x, lastWindowSize.y}.addExtents(seExtents);

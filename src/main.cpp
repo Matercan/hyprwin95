@@ -21,6 +21,7 @@
 #include "event/EventBus.hpp"
 #include "borderDeco.hpp"
 #include "globals.hpp"
+#include "render/Texture.hpp"
 
 extern "C" {
 #include <lua.h>
@@ -48,72 +49,12 @@ static void onUpdateRules(PHLWINDOW window) {
   }
 }
 
-static void onPreConfigReload() {
-  globalState->buttons.clear();
-}
-
 static void onConfigReloaded() {
   for (auto& b : globalState->borders) {
     if (auto strong = b.lock()) strong->onConfigReloaded();
   }
 }
 
-int newLuaButton(lua_State* L) {
-  if (!lua_istable(L, 1))
-    return Config::Lua::Bindings::Internal::configError(
-      L, "add_button: expected a table { bg_color, fg_color, size, icon, action }");
-
-  Hyprwin95Button button;
-
-  {
-    Hyprutils::Utils::CScopeGuard x([L] { lua_pop(L, 1); });
-    lua_getfield(L, 1, "bg_color");
-    Config::Lua::CLuaConfigColor parser(0);
-    auto                         err = parser.parse(L);
-    if (err.errorCode != Config::Lua::PARSE_ERROR_OK)
-      return Config::Lua::Bindings::Internal::configError(L,
-                                                          "add_button: failed to parse bg_color");
-    button.bgCol = parser.parsed();
-  }
-
-  {
-    Hyprutils::Utils::CScopeGuard x([L] { lua_pop(L, 1); });
-    lua_getfield(L, 1, "fg_color");
-    Config::Lua::CLuaConfigColor parser(0);
-    auto                         err = parser.parse(L);
-    if (err.errorCode != Config::Lua::PARSE_ERROR_OK)
-      return Config::Lua::Bindings::Internal::configError(L,
-                                                          "add_button: failed to parse fg_color");
-    button.fgCol = parser.parsed();
-  }
-
-  {
-    Hyprutils::Utils::CScopeGuard x([L] { lua_pop(L, 1); });
-    lua_getfield(L, 1, "size");
-    if (!lua_isnumber(L, -1))
-      return Config::Lua::Bindings::Internal::configError(L, "add_button: size must be an integer");
-    button.size = lua_tointeger(L, -1);
-  }
-
-  {
-    Hyprutils::Utils::CScopeGuard x([L] { lua_pop(L, 1); });
-    lua_getfield(L, 1, "icon");
-    if (!lua_isstring(L, -1))
-      return Config::Lua::Bindings::Internal::configError(L, "add_button icon must be a string");
-    button.icon = lua_tostring(L, -1);
-  }
-
-  {
-    Hyprutils::Utils::CScopeGuard x([L] { lua_pop(L, 1); });
-    lua_getfield(L, 1, "action");
-    if (!lua_isstring(L, -1))
-      return Config::Lua::Bindings::Internal::configError(L, "add_button action must be a string");
-    button.cmd = lua_tostring(L, -1);
-  }
-
-  globalState->buttons.push_back(std::move(button));
-  return 0;
-}
 
 APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
   PHANDLE = handle;
@@ -186,12 +127,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
   HyprlandAPI::addConfigValueV2(PHANDLE, globalState->config.borderSize);
   HyprlandAPI::addConfigValueV2(PHANDLE, globalState->config.barTextFont);
 
-  HyprlandAPI::addLuaFunction(PHANDLE, "hyprwin95", "add_button", ::newLuaButton);
-
   static auto P = Event::bus()->m_events.window.open.listen([&](PHLWINDOW w) { onNewWindow(w); });
   static auto P3 =
     Event::bus()->m_events.window.updateRules.listen([&](PHLWINDOW w) { onUpdateRules(w); });
-  static auto P4 = Event::bus()->m_events.config.preReload.listen([&] { onPreConfigReload(); });
   static auto P5 = Event::bus()->m_events.config.reloaded.listen([&] { onConfigReloaded(); });
 
   for (auto& w : Desktop::windowState()->windows()) {

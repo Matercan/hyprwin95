@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include "globals.hpp"
+#include "render/Texture.hpp"
 
 class Hyprwin95Border : public IHyprWindowDecoration {
 public:
@@ -34,6 +35,8 @@ public:
 
 private:
   void drawPass(Render::CRenderContext&, PHLMONITOR, float const&);
+  void drawBarIcons(Render::CRenderContext&, PHLMONITOR, const CBox&);
+  void renderTitle(const double&, const double&, const double&);
 
   SBoxExtents  seExtents;
   PHLWINDOWREF pWindow;
@@ -44,8 +47,10 @@ private:
   Vector2D lastWindowPos;
   Vector2D lastWindowSize;
 
-  double fLastWidth = 0;
+  double fLastWidth  = 0;
   double fLastHeight = 0;
+
+  SP<Render::ITexture> pTextTex;
 
   friend class Hyprwin95PPPassElement;
 };
