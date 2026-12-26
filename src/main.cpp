@@ -132,14 +132,14 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
   globalState = makeUnique<GlobalState>();
 
   globalState->config.borderColor = makeShared<Config::Values::CColorValue>(
-    "plugin:hyprwin95:border_color", "Change the border color", 0x524baaff);
+    "plugin:hyprwin95:border_color", "Change the border color", 0xff7a8fe8);
   globalState->config.barColor = makeShared<Config::Values::CColorValue>(
-    "plugin:hyprwin95:bar_color", "Change the bar color", 0xf1cff2ff);
+    "plugin:hyprwin95:bar_color", "Change the bar color", 0xfff1cff2);
   globalState->config.textColor = makeShared<Config::Values::CColorValue>(
-    "plugin:hyprwin95:text_color", "Change the color of the text", 0x5e3b9bff);
+    "plugin:hyprwin95:text_color", "Change the color of the text", 0xff5e3b9b);
 
   auto titleColorValue = makeShared<Config::Values::CColorValue>(
-    "plugin:hyprwin95:title_color", "Change the title color", 0x5e3b9bff);
+    "plugin:hyprwin95:title_color", "Change the title color", 0xff5e3b9b);
 
   globalState->borderColorRuleIdx = Desktop::Rule::windowEffects()->registerEffect(
     "hyprwin95:border_color", globalState->config.borderColor);
@@ -150,7 +150,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
   globalState->config.activeButtonColor = makeShared<Config::Values::CColorValue>(
     "plugin:hyprwin95:active_button_color",
-    "Change the color of the button when the mouse is over it", 0xab334cff);
+    "Change the color of the button when the mouse is over it", 0xffab334c);
   globalState->config.barHeight =
     makeShared<Config::Values::CIntValue>("plugin:hyprwin95:bar_height", "Height of the bar", 24);
   globalState->config.barTextSize =

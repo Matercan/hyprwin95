@@ -1,14 +1,14 @@
-#include "config/ConfigValue.hpp"
-#include "config/shared/Types.hpp"
+#include <array>
+#include <cmath>
+#include <expected>
+#include <tuple>
+
+#include "borderppPassElement.hpp"
 #include "debug/log/Logger.hpp"
 #include "desktop/DesktopTypes.hpp"
 #include "globals.hpp"
-#include "hyprutils/cli/Logger.hpp"
-#include "hyprutils/memory/Casts.hpp"
-#include "render/OpenGL.hpp"
-#include "render/decorations/DecorationPositioner.hpp"
-
-#include "borderppPassElement.hpp"
+#include "helpers/Color.hpp"
+#include "plugins/PluginAPI.hpp"
 #include "borderDeco.hpp"
 
 #include <hyprland/src/Compositor.hpp>
@@ -22,13 +22,9 @@
 using namespace Render::GL;
 using namespace Hyprutils::Memory;
 
-static CHyprColor configColor(Config::INTEGER color) {
-  return CHyprColor{sc<uint64_t>(color)};
-}
-
-static CBox drawBorderLayer(Render::CRenderContext& ctx, CBox box, double topHeight,
+static auto drawBorderLayer(Render::CRenderContext& ctx, CBox box, double topHeight,
                             double bottomHeight, double leftWidth, double rightWidth,
-                            const CHyprColor& color) {
+                            const CHyprColor& color) -> CBox {
   CBox topBox = box;
   topBox.x -= leftWidth;
   topBox.w += leftWidth + rightWidth;
@@ -62,11 +58,11 @@ static CBox drawBorderLayer(Render::CRenderContext& ctx, CBox box, double topHei
   return outerBox;
 }
 
-static std::pair<double, double> borderDimensions(double configSize = 0) {
+static auto borderDimensions(double configSize = 0) -> std::pair<double, double> {
   static double size       = configSize == 0 ? globalState->config.barHeight->value() : configSize;
   static double borderSize = globalState->config.borderSize->value() * 2;
   auto          x          = size + borderSize * 2;
-  auto          y          = size * (1.0f / 3.0f) + borderSize * 2;
+  auto          y          = size * (1.0f / 3.0f) + borderSize;
   return {x, y};
 }
 
@@ -183,11 +179,82 @@ void Hyprwin95Border::draw(Render::CRenderContext& ctx, PHLMONITOR pMonitor, flo
   Render::renderer()->addPassElement(ctx, makeUnique<Hyprwin95PPPassElement>(data));
 }
 
+enum class draw_error { no_space };
+
+static auto drawBorders(Render::CRenderContext& ctx, PHLMONITOR pMonitor, CBox windowBox)
+  -> std::expected<std::tuple<CBox, std::array<double, 3>>, draw_error> {
+  static auto PBORDERSIZE = CConfigValue<Config::INTEGER>("general:border_size");
+
+  double fullThickness = globalState->config.barHeight->value() == 0
+                           ? *PBORDERSIZE
+                           : globalState->config.barHeight->value();
+  double borderSizeVal = globalState->config.borderSize->value();
+
+  auto [wThickness, hThickness] = borderDimensions(fullThickness);
+
+  double topThickness    = wThickness - borderSizeVal * 2;
+  double bottomThickness = topThickness / 2.0;
+  double sideThickness   = hThickness - borderSizeVal * 2;
+
+  double pBorder = globalState->config.borderSize->value() * pMonitor->m_scale;
+  double pTop    = topThickness * pMonitor->m_scale;
+  double pBottom = bottomThickness * pMonitor->m_scale;
+  double pSide   = sideThickness * pMonitor->m_scale;
+
+  double totalTop    = pBorder + pTop + pBorder;
+  double totalBottom = pBorder + pBottom + pBorder;
+  double totalSide   = pBorder + pSide + pBorder;
+
+  CBox innerBox = windowBox;
+  innerBox.addExtents({{-totalSide, -totalTop}, {-totalSide, -totalBottom}});
+
+  windowBox.scale(pMonitor->m_scale).round();
+  if (windowBox.width < 1 || windowBox.height < 1)
+    return std::unexpected<draw_error>(draw_error::no_space);
+
+  const auto barColor    = globalState->config.barColor->value();
+  const auto accentColor = globalState->config.borderColor->value();
+
+  gl()->scissor(ctx, nullptr);
+
+  CBox middleBox = drawBorderLayer(ctx, innerBox, pBorder, pBorder, pBorder, pBorder, accentColor);
+  CBox outerBox  = drawBorderLayer(ctx, middleBox, pTop, pBottom, pSide, pSide, barColor);
+  CBox fullBox   = drawBorderLayer(ctx, outerBox, pBorder, pBorder, pBorder, pBorder, accentColor);
+
+  const std::tuple<CBox, std::array<double, 3>> res(fullBox, {totalTop, totalBottom, totalSide});
+  return res;
+}
+
+static auto drawBar(Render::CRenderContext& ctx, PHLMONITOR pMonitor, CBox areaBox)
+  -> std::expected<CBox, draw_error> {
+  static auto PBORDERSIZE = 2;
+  const auto  margin      = globalState->config.barPadding->value();
+
+  const auto scaled_border = PBORDERSIZE * pMonitor->m_scale;
+  const auto scaled_margin = margin * pMonitor->m_scale;
+  const auto total_extents = (scaled_border + scaled_margin) * 2;
+
+  const CHyprColor accentColor = globalState->config.borderColor->value();
+
+  if (areaBox.h < total_extents || areaBox.w < total_extents)
+    return std::unexpected<draw_error>(draw_error::no_space);
+
+  auto barBox = areaBox;
+  barBox.addExtents({{-scaled_margin, -scaled_margin}, {-scaled_margin, -scaled_margin}});
+
+  gl()->renderBorder(ctx, barBox, accentColor,
+                     {.round         = 0,
+                      .roundingPower = 0,
+                      .borderSize    = static_cast<int>(std::ceil(scaled_border)),
+                      .a             = 1,
+                      .outerRound    = -1});
+
+  return barBox;
+}
+
 void Hyprwin95Border::drawPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor, float const& a) {
   const auto PWINDOW = pWindow.lock();
   if (!PWINDOW || !pMonitor) return;
-
-  static auto PBORDERSIZE = CConfigValue<Config::INTEGER>("general:border_size");
 
   if (bAssignedGeomtry.width < seExtents.topLeft.x + 1 ||
       bAssignedGeomtry.height < seExtents.topLeft.y + 1)
@@ -210,42 +277,24 @@ void Hyprwin95Border::drawPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor,
 
   if (fullBox.width < 1 || fullBox.height < 1) return;
 
-  double fullThickness = globalState->config.barHeight->value() == 0
-                           ? *PBORDERSIZE
-                           : globalState->config.barHeight->value();
-  double borderSizeVal = globalState->config.borderSize->value();
+  const auto result = drawBorders(ctx, pMonitor, fullBox);
 
-  auto [wThickness, hThickness] = borderDimensions(fullThickness);
+  if (!result.has_value()) return;
+  auto [outerBox, bar_sizes] = *result;
 
-  double topThickness    = wThickness - borderSizeVal * 2;
-  double bottomThickness = topThickness / 2.0;
-  double sideThickness   = hThickness - borderSizeVal * 2;
+  const auto totalTop    = bar_sizes[0];
+  const auto totalBottom = bar_sizes[1];
+  const auto totalSide   = bar_sizes[2];
 
-  double pBorder = globalState->config.borderSize->value() * pMonitor->m_scale;
-  double pTop    = topThickness * pMonitor->m_scale;
-  double pBottom = bottomThickness * pMonitor->m_scale;
-  double pSide   = sideThickness * pMonitor->m_scale;
+  CBox barBounds = outerBox;
+  barBounds.h    = totalTop;
+  barBounds.x   += totalSide / 2;
+  barBounds.w   -= totalSide;
+  barBounds.addExtents({{-4, -4}, {-4, -4}});
 
-  double totalTop = pBorder + pTop + pBorder;
-  double totalBottom  = pBorder + pBottom + pBorder;
-  double totalSide    = pBorder + pSide + pBorder;
+  auto _ = drawBar(ctx, pMonitor, barBounds);
 
-  CBox innerBox = fullBox;
-  innerBox.addExtents({{-totalSide, -totalTop}, {-totalSide, -totalBottom}});
-
-  fullBox.scale(pMonitor->m_scale).round();
-  if (fullBox.width < 1 || fullBox.height < 1) return;
-
-  const auto barColor    = CHyprColor(globalState->config.barColor->value());
-  const auto accentColor = configColor(globalState->config.borderColor->value());
-
-  gl()->scissor(ctx, nullptr);
-
-  CBox middleBox = drawBorderLayer(ctx, innerBox, pBorder, pBorder, pBorder, pBorder, accentColor);
-  CBox outerBox  = drawBorderLayer(ctx, middleBox, pTop, pBottom, pSide, pSide, barColor);
-  drawBorderLayer(ctx, outerBox, pBorder, pBorder, pBorder, pBorder, accentColor);
-
-  seExtents        = {{totalTop, totalTop}, {totalSide, totalBottom}};
+  seExtents        = {{totalSide, totalTop}, {totalSide, totalBottom}};
   blastRelativeBox = CBox{0, 0, lastWindowSize.x, lastWindowSize.y}.addExtents(seExtents);
 
   if (totalTop != fLastHeight || totalSide != fLastWidth) {
