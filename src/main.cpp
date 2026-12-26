@@ -162,7 +162,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
   globalState->config.borderSize =
     makeShared<Config::Values::CIntValue>("plugin:hyprwin95:border_size", "Size of the border", 2);
   globalState->config.barTextFont = makeShared<Config::Values::CStringValue>(
-    "plugin:hyprwin95:bar_text_font", "Text font of the bar", "WIN95FA");
+    "plugin:hyprwin95:bar_text_font", "Text font of the bar", "W95FA");
 
   HyprlandAPI::addConfigValueV2(PHANDLE, globalState->config.barColor);
   HyprlandAPI::addConfigValueV2(PHANDLE, globalState->config.borderColor);

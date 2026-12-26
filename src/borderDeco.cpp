@@ -1,6 +1,8 @@
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <expected>
+#include <optional>
 #include <tuple>
 
 #include "borderppPassElement.hpp"
@@ -9,6 +11,7 @@
 #include "globals.hpp"
 #include "helpers/Color.hpp"
 #include "plugins/PluginAPI.hpp"
+#include "render/Context.hpp"
 #include "borderDeco.hpp"
 
 #include <hyprland/src/Compositor.hpp>
@@ -87,7 +90,7 @@ void Hyprwin95Border::onConfigReloaded() {
   Render::decorationPositioner()->repositionDeco(this);
 }
 
-SDecorationPositioningInfo Hyprwin95Border::getPositioningInfo() {
+auto Hyprwin95Border::getPositioningInfo() -> SDecorationPositioningInfo {
   const auto PHWINDOW = pWindow.lock();
 
   SDecorationPositioningInfo info;
@@ -141,19 +144,19 @@ void Hyprwin95Border::damageEntire() {
   Monitor::Damage::box(dm);
 }
 
-eDecorationType Hyprwin95Border::getDecorationType() {
+auto Hyprwin95Border::getDecorationType() -> eDecorationType {
   return eDecorationType::DECORATION_CUSTOM;
 }
 
-uint64_t Hyprwin95Border::getDecorationFlags() {
+auto Hyprwin95Border::getDecorationFlags() -> uint64_t {
   return DECORATION_PART_OF_MAIN_WINDOW;
 }
 
-eDecorationLayer Hyprwin95Border::getDecorationLayer() {
+auto Hyprwin95Border::getDecorationLayer() -> eDecorationLayer {
   return eDecorationLayer::DECORATION_LAYER_OVER;
 }
 
-std::string Hyprwin95Border::getDisplayName() {
+auto Hyprwin95Border::getDisplayName() -> std::string {
   return "Hyprwin95";
 }
 
@@ -225,7 +228,7 @@ static auto drawBorders(Render::CRenderContext& ctx, PHLMONITOR pMonitor, CBox w
   return res;
 }
 
-static auto drawBar(Render::CRenderContext& ctx, PHLMONITOR pMonitor, CBox areaBox)
+static auto drawBar(Render::CRenderContext& ctx, PHLMONITOR pMonitor, const CBox& areaBox)
   -> std::expected<CBox, draw_error> {
   static auto PBORDERSIZE = 2;
   const auto  margin      = globalState->config.barPadding->value();
@@ -252,9 +255,51 @@ static auto drawBar(Render::CRenderContext& ctx, PHLMONITOR pMonitor, CBox areaB
   return barBox;
 }
 
+static auto drawBarIcons(Render::CRenderContext& ctx, PHLMONITOR pMonitor, PHLWINDOWREF pWindow,
+                         const CBox& areaBox) -> std::optional<draw_error> {
+
+  const auto margin = globalState->config.barPadding->value();
+
+  const auto scaled_margin = margin * pMonitor->m_scale;
+
+  const CHyprColor textColor   = globalState->config.textColor->value();
+  const CHyprColor borderColor = globalState->config.borderColor->value();
+
+  if (areaBox.h < scaled_margin || areaBox.w < scaled_margin)
+    return std::optional<draw_error>(draw_error::no_space);
+
+  auto innerBox = areaBox;
+  innerBox.addExtents({{-scaled_margin, -scaled_margin}, {-scaled_margin, -scaled_margin}});
+  const auto height = innerBox.h;
+
+  // Draw weird blue rectangle
+  auto leftRect = innerBox;
+  leftRect.w    = height;
+  gl()->renderRect(ctx, leftRect, borderColor, {});
+
+  // Draw the text
+  innerBox.x += leftRect.w + margin;
+  innerBox.w -= leftRect.w;
+
+  const auto     FONT     = globalState->config.barTextFont->value();
+  constexpr auto WEIGHT   = 400;
+  const auto     maxWidth = innerBox.w - (3 * (margin + height) + 2 * margin);
+
+  const auto title = Render::renderer()->renderText(pWindow->metadata().title(), textColor,
+                                                           height, false, FONT, maxWidth);
+
+  CBox titleBox = {innerBox.x + margin, innerBox.y, title->m_size.x, title->m_size.y};
+
+  gl()->renderTexture(ctx, title, titleBox, {});
+
+  return std::nullopt;
+}
+
 void Hyprwin95Border::drawPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor, float const& a) {
   const auto PWINDOW = pWindow.lock();
   if (!PWINDOW || !pMonitor) return;
+
+  // Calculate the physical draw box from logical draw box.
 
   if (bAssignedGeomtry.width < seExtents.topLeft.x + 1 ||
       bAssignedGeomtry.height < seExtents.topLeft.y + 1)
@@ -277,6 +322,7 @@ void Hyprwin95Border::drawPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor,
 
   if (fullBox.width < 1 || fullBox.height < 1) return;
 
+  // Draw the borders based on physical pixels
   const auto result = drawBorders(ctx, pMonitor, fullBox);
 
   if (!result.has_value()) return;
@@ -286,13 +332,21 @@ void Hyprwin95Border::drawPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor,
   const auto totalBottom = bar_sizes[1];
   const auto totalSide   = bar_sizes[2];
 
+  // Create a new area for the bar
+
   CBox barBounds = outerBox;
   barBounds.h    = totalTop;
-  barBounds.x   += totalSide / 2;
-  barBounds.w   -= totalSide;
+  barBounds.x += totalSide / 2;
+  barBounds.w -= totalSide;
   barBounds.addExtents({{-4, -4}, {-4, -4}});
 
-  auto _ = drawBar(ctx, pMonitor, barBounds);
+  // Draw the bar
+  const auto bar_result = drawBar(ctx, pMonitor, barBounds);
+  if (!result.has_value()) return;
+  auto barBox = *bar_result;
+
+  // Draw bar icons from the bar
+  drawBarIcons(ctx, pMonitor, PWINDOW, barBox);
 
   seExtents        = {{totalSide, totalTop}, {totalSide, totalBottom}};
   blastRelativeBox = CBox{0, 0, lastWindowSize.x, lastWindowSize.y}.addExtents(seExtents);
