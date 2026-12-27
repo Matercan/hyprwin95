@@ -50,6 +50,7 @@ private:
   double fLastWidth  = 0;
   double fLastHeight = 0;
 
+  std::string          sLastTitle;
   SP<Render::ITexture> pTextTex;
 
   friend class Hyprwin95PPPassElement;

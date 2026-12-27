@@ -297,8 +297,7 @@ void Hyprwin95Border::renderTitle(const double& maxWidth, const double& height,
   const CHyprColor textColor = globalState->config.textColor->value();
   constexpr auto   WEIGHT    = 400;
 
-  pTextTex = Render::renderer()->renderText(pWindow->metadata().title(), textColor, height, false,
-                                            FONT, maxWidth);
+  pTextTex = Render::renderer()->renderText(sLastTitle, textColor, height, false, FONT, maxWidth);
 }
 
 void Hyprwin95Border::drawBarIcons(Render::CRenderContext& ctx, PHLMONITOR pMonitor,
@@ -327,7 +326,8 @@ void Hyprwin95Border::drawBarIcons(Render::CRenderContext& ctx, PHLMONITOR pMoni
 
   const auto buttonPadding = 2 * margin;
   const auto maxWidth      = innerBox.w - (3 * (height) + 2 * (margin + buttonPadding));
-  if (!pTextTex) {
+  if (!pTextTex || pWindow->metadata().title() != sLastTitle) {
+    sLastTitle = pWindow->metadata().title();
     renderTitle(maxWidth, height, margin);
   }
 
