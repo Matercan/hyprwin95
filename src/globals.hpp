@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cairo.h"
+#include "hyprutils/math/Vector2D.hpp"
 #include "render/Renderer.hpp"
 #include <hyprland/src/helpers/Color.hpp>
 #include <hyprland/src/render/Texture.hpp>
@@ -30,12 +31,12 @@ enum class Win95ButtonType { MINIMIZE, MAXIMIZE, CLOSE };
 class Hyprwin95Bar;
 class Hyprwin95Border;
 
-static inline CHyprColor lighten(const CHyprColor& c, double amt) {
+inline auto lighten(const CHyprColor& c, double amt) {
   auto hsl = c.asHSL();
   hsl.l += amt;
   return CHyprColor(Hyprgraphics::CColor(hsl), 1.0f);
 }
-static inline CHyprColor darken(const CHyprColor& c, double amt) {
+inline auto darken(const CHyprColor& c, double amt) {
   auto hsl = c.asHSL();
   hsl.l -= amt;
   return CHyprColor(Hyprgraphics::CColor(hsl), 1.0f);
@@ -100,9 +101,10 @@ struct GlobalState {
   uint32_t                         titleColorRuleidx  = 0;
   uint32_t                         borderColorRuleIdx = 0;
   SP<Render::ITexture>             minTex, maxTex, closeTex;
+  SP<Render::ITexture>             gradTex;
 
   struct {
-    SP<Config::Values::CColorValue>  barColor, textColor, activeButtonColor, borderColor;
+    SP<Config::Values::CColorValue>  barColor, textColor, activeButtonColor, borderColor, stopColor;
     SP<Config::Values::CIntValue>    barHeight, barTextSize, barPadding, buttonPadding, borderSize;
     SP<Config::Values::CStringValue> barTextFont;
   } config;
@@ -122,4 +124,49 @@ inline auto makeButtonTexture(int sizePx, Win95ButtonType type) -> SP<Render::IT
   cairo_destroy(cr);
 
   return Render::renderer()->createTexture(surf.get());
+}
+
+inline auto renderGradient(Config::CGradientValueData* grad) -> SP<Render::ITexture> {
+  const int texSize = 256; 
+  const Vector2D bufferSize = {texSize, texSize};
+
+  const auto CAIROSURFACE = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, bufferSize.x, bufferSize.y);
+  
+  // Check if Cairo actually succeeded, dummy!
+  if (cairo_surface_status(CAIROSURFACE) != CAIRO_STATUS_SUCCESS) {
+    cairo_surface_destroy(CAIROSURFACE);
+    return nullptr; 
+  }
+
+  const auto CAIRO = cairo_create(CAIROSURFACE);
+
+  cairo_save(CAIRO);
+  cairo_set_operator(CAIRO, CAIRO_OPERATOR_CLEAR);
+  cairo_paint(CAIRO);
+  cairo_restore(CAIRO);
+
+  cairo_pattern_t* pattern = cairo_pattern_create_linear(0, 0, 0, bufferSize.y);
+
+  double numColors = grad->m_colors.size();
+  if (numColors < 2) numColors = 2; 
+
+  for (unsigned long i = 0; i < grad->m_colors.size(); i++) {
+    double stop = sc<double>(i) / (numColors - 1.0); 
+    cairo_pattern_add_color_stop_rgba(
+      pattern, stop, grad->m_colors[i].r, grad->m_colors[i].g, grad->m_colors[i].b, grad->m_colors[i].a);
+  }
+
+  cairo_rectangle(CAIRO, 0, 0, bufferSize.x, bufferSize.y);
+  cairo_set_source(CAIRO, pattern);
+  cairo_fill(CAIRO);
+  cairo_pattern_destroy(pattern);
+
+  cairo_surface_flush(CAIROSURFACE);
+
+  auto tex = Render::renderer()->createTexture(CAIROSURFACE);
+
+  cairo_destroy(CAIRO);
+  cairo_surface_destroy(CAIROSURFACE);
+
+  return tex;
 }

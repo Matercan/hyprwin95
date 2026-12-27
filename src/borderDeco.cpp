@@ -2,10 +2,12 @@
 #include <cmath>
 #include <cstdint>
 #include <expected>
+#include <hyprutils/memory/SharedPtr.hpp>
 #include <optional>
 #include <tuple>
 
 #include "borderppPassElement.hpp"
+#include "config/shared/complex/ComplexDataTypes.hpp"
 #include "debug/log/Logger.hpp"
 #include "desktop/DesktopTypes.hpp"
 #include "globals.hpp"
@@ -28,32 +30,52 @@
 using namespace Render::GL;
 using namespace Hyprutils::Memory;
 
+enum class borderTypes {
+  TOP    = 0b1,
+  BOTTOM = 0b10,
+  LEFT   = 0b100,
+  RIGHT  = 0b1000,
+};
+
 static auto drawBorderLayer(Render::CRenderContext& ctx, CBox box, double topHeight,
                             double bottomHeight, double leftWidth, double rightWidth,
-                            const CHyprColor& color) -> CBox {
+                            CHyprColor const& lightCol, CHyprColor const& darkCol, int useGradient)
+  -> CBox {
   CBox topBox = box;
   topBox.x -= leftWidth;
   topBox.w += leftWidth + rightWidth;
   topBox.y -= topHeight;
   topBox.h = topHeight;
-  gl()->renderRect(ctx, topBox, color, {});
+  if (useGradient & static_cast<int>(borderTypes::TOP))
+    gl()->renderTexture(ctx, globalState->gradTex, topBox, {});
+  else
+    gl()->renderRect(ctx, topBox, lightCol, {});
 
   CBox bottomBox = box;
   bottomBox.x -= leftWidth;
   bottomBox.w += leftWidth + rightWidth;
   bottomBox.y += box.h;
   bottomBox.h = bottomHeight;
-  gl()->renderRect(ctx, bottomBox, color, {});
+  if (useGradient & static_cast<int>(borderTypes::BOTTOM))
+    gl()->renderTexture(ctx, globalState->gradTex, bottomBox, {});
+  else
+    gl()->renderRect(ctx, bottomBox, darkCol, {});
 
   CBox leftBox = box;
   leftBox.x -= leftWidth;
   leftBox.w = leftWidth;
-  gl()->renderRect(ctx, leftBox, color, {});
+  if (useGradient & static_cast<int>(borderTypes::LEFT))
+    gl()->renderTexture(ctx, globalState->gradTex, leftBox, {});
+  else
+    gl()->renderRect(ctx, leftBox, lightCol, {});
 
   CBox rightBox = box;
   rightBox.x += box.w;
   rightBox.w = rightWidth;
-  gl()->renderRect(ctx, rightBox, color, {});
+  if (useGradient & static_cast<int>(borderTypes::RIGHT))
+    gl()->renderTexture(ctx, globalState->gradTex, rightBox, {});
+  else
+    gl()->renderRect(ctx, rightBox, darkCol, {});
 
   CBox outerBox = box;
   outerBox.x -= leftWidth;
@@ -220,12 +242,24 @@ static auto drawBorders(Render::CRenderContext& ctx, PHLMONITOR pMonitor, CBox w
 
   const auto barColor    = globalState->config.barColor->value();
   const auto accentColor = globalState->config.borderColor->value();
+  const auto stopColor   = globalState->config.stopColor->value();
 
   gl()->scissor(ctx, nullptr);
 
-  CBox middleBox = drawBorderLayer(ctx, innerBox, pBorder, pBorder, pBorder, pBorder, accentColor);
-  CBox outerBox  = drawBorderLayer(ctx, middleBox, pTop, pBottom, pSide, pSide, barColor);
-  CBox fullBox   = drawBorderLayer(ctx, outerBox, pBorder, pBorder, pBorder, pBorder, accentColor);
+  // Make sure that we have the gradient texture
+  if (!globalState->gradTex) {
+    Config::CGradientValueData gradient(
+      {CHyprColor(barColor), CHyprColor(stopColor)}, 90);
+    globalState->gradTex = renderGradient(&gradient);
+  }
+
+  CBox middleBox = drawBorderLayer(ctx, innerBox, pBorder, pBorder, pBorder, pBorder, accentColor,
+                                   darken(stopColor, 0.2), 0);
+  CBox outerBox =
+    drawBorderLayer(ctx, middleBox, pTop, pBottom, pSide, pSide, barColor, stopColor,
+                    static_cast<int>(borderTypes::LEFT) | static_cast<int>(borderTypes::RIGHT));
+  CBox fullBox = drawBorderLayer(ctx, outerBox, pBorder, pBorder, pBorder, pBorder,
+                                 lighten(accentColor, 0.2), darken(accentColor, 0.2), 0);
 
   const std::tuple<CBox, std::array<double, 3>> res(fullBox, {totalTop, totalBottom, totalSide});
   return res;

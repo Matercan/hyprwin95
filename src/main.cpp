@@ -16,12 +16,10 @@
 #include <stdexcept>
 #include <algorithm>
 
-#include "config/lua/types/LuaConfigValue.hpp"
 #include "desktop/DesktopTypes.hpp"
 #include "event/EventBus.hpp"
 #include "borderDeco.hpp"
 #include "globals.hpp"
-#include "render/Texture.hpp"
 
 extern "C" {
 #include <lua.h>
@@ -55,7 +53,6 @@ static void onConfigReloaded() {
   }
 }
 
-
 APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
   PHANDLE = handle;
 
@@ -74,6 +71,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
   globalState->config.borderColor = makeShared<Config::Values::CColorValue>(
     "plugin:hyprwin95:border_color", "Change the border color", 0xff7a8fe8);
+  globalState->config.stopColor = makeShared<Config::Values::CColorValue>(
+    "plugin:hyprwin95:stop_color", "Change the bottom color", 0xffe2e3de);
   globalState->config.barColor = makeShared<Config::Values::CColorValue>(
     "plugin:hyprwin95:bar_color", "Change the bar color", 0xfff1cff2);
   globalState->config.textColor = makeShared<Config::Values::CColorValue>(
