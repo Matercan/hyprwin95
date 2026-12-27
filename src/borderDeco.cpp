@@ -248,18 +248,17 @@ static auto drawBorders(Render::CRenderContext& ctx, PHLMONITOR pMonitor, CBox w
 
   // Make sure that we have the gradient texture
   if (!globalState->gradTex) {
-    Config::CGradientValueData gradient(
-      {CHyprColor(barColor), CHyprColor(stopColor)}, 90);
+    Config::CGradientValueData gradient({CHyprColor(barColor), CHyprColor(stopColor)}, 90);
     globalState->gradTex = renderGradient(&gradient);
   }
 
-  CBox middleBox = drawBorderLayer(ctx, innerBox, pBorder, pBorder, pBorder, pBorder, accentColor,
-                                   darken(stopColor, 0.2), 0);
+  CBox middleBox =
+    drawBorderLayer(ctx, innerBox, pBorder, pBorder, pBorder, pBorder, accentColor, accentColor, 0);
   CBox outerBox =
     drawBorderLayer(ctx, middleBox, pTop, pBottom, pSide, pSide, barColor, stopColor,
                     static_cast<int>(borderTypes::LEFT) | static_cast<int>(borderTypes::RIGHT));
   CBox fullBox = drawBorderLayer(ctx, outerBox, pBorder, pBorder, pBorder, pBorder,
-                                 lighten(accentColor, 0.2), darken(accentColor, 0.2), 0);
+                                 lighten(accentColor, 0.1), darken(accentColor, 0.1), 0);
 
   const std::tuple<CBox, std::array<double, 3>> res(fullBox, {totalTop, totalBottom, totalSide});
   return res;
