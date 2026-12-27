@@ -31,12 +31,9 @@ public:
   void                     onConfigReloaded();
 
   SP<Hyprwin95Border> pSelf;
-  UP<Hyprwin95Bar>    bar;
 
 private:
   void drawPass(Render::CRenderContext&, PHLMONITOR, float const&);
-  void drawBarIcons(Render::CRenderContext&, PHLMONITOR, const CBox&);
-  void renderTitle(const double&, const double&, const double&);
 
   SBoxExtents  seExtents;
   PHLWINDOWREF pWindow;
