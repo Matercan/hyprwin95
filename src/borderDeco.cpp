@@ -293,7 +293,7 @@ void Hyprwin95Border::drawBarIcons(Render::CRenderContext& ctx, PHLMONITOR pMoni
   innerBox.w -= leftRect.w;
 
   const auto buttonPadding = 2 * margin;
-  const auto maxWidth      = innerBox.w - (3 * (height + buttonPadding) + 2 * (margin));
+  const auto maxWidth      = innerBox.w - (3 * (height) + 2 * (margin + buttonPadding));
   if (!pTextTex) {
     renderTitle(maxWidth, height, margin);
   }
@@ -322,7 +322,7 @@ void Hyprwin95Border::drawBarIcons(Render::CRenderContext& ctx, PHLMONITOR pMoni
   buttonRect.w    = height;
 
   gl()->renderTexture(ctx, globalState->minTex, buttonRect, {});
-  buttonRect.x += buttonPadding * 2 + height;
+  buttonRect.x += buttonPadding + height;
   gl()->renderTexture(ctx, globalState->maxTex, buttonRect, {});
   buttonRect.x += buttonPadding + height;
   gl()->renderTexture(ctx, globalState->closeTex, buttonRect, {});
